@@ -1,0 +1,35 @@
+name: Build Unsigned IPA
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Inserer les cles API (depuis les Secrets GitHub)
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          YT_KEY: ${{ secrets.YT_KEY }}
+        run: |
+          test -n "$GEMINI_KEY" || { echo "Secret GEMINI_KEY manquant"; exit 1; }
+          test -n "$YT_KEY" || { echo "Secret YT_KEY manquant"; exit 1; }
+          python3 -c "import os;p='src/app/index.tsx';s=open(p,encoding='utf-8').read();s=s.replace('__GEMINI_KEY__',os.environ['GEMINI_KEY'].strip()).replace('__YT_KEY__',os.environ['YT_KEY'].strip());open(p,'w',encoding='utf-8').write(s)"
+          if grep -q "__GEMINI_KEY__\|__YT_KEY__" src/app/index.tsx; then echo "Cles non inserees"; exit 1; fi
+      - run: npm install
+      - run: npx expo prebuild --platform ios --no-install
+      - run: cd ios && pod install
+      - name: Build Unsigned App
+        run: |
+          xcodebuild -workspace ios/*.xcworkspace -scheme $(basename ios/*.xcworkspace .xcworkspace) -configuration Release -sdk iphoneos CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO -derivedDataPath build
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r LeGym.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeGym-IPA
+          path: LeGym.ipa
+          retention-days: 1
